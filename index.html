@@ -515,33 +515,14 @@ b,strong{font-weight:400;}
 .day-pill.backup{border-style:dashed;}
 .day-pill.backup .day-pill-date{font-size:15px;}
 
-.vmap{margin:12px 0 4px;}
-.vmap-box{height:280px;border-radius:16px;overflow:hidden;border:2px solid var(--border);box-shadow:var(--shadow);background:var(--surface-2);position:relative;z-index:0;}
-@media (min-width:600px){.vmap-box{height:340px;}}
-.vmap-legend{font-size:11.5px;color:var(--text-muted);margin:6px 4px 0;line-height:1.6;}
-.lg-line{display:inline-block;width:18px;height:0;border-top:3px dotted var(--mk);vertical-align:middle;margin-right:4px;}
-.lg-warn{color:#C0721F;}
-.map-fail{display:grid;place-items:center;height:100%;padding:12px;text-align:center;font-size:13px;color:var(--text-muted);}
-.mk-wrap{background:none;border:none;}
-.mk-num{width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid var(--mk);display:grid;place-items:center;font:13px/1 "Huninn",sans-serif;color:var(--text);box-shadow:0 2px 0 rgba(90,68,56,.18);}
-.mk-ref{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.92);border:1.5px solid var(--border);display:grid;place-items:center;font-size:14px;line-height:1;}
-.mk-ref.shop{opacity:.85;border-style:dashed;border-color:#D9B14A;}
-.mk-me{width:18px;height:18px;border-radius:50%;background:#3B82F6;border:3px solid #fff;box-shadow:0 0 0 4px rgba(59,130,246,.25);}
-.mk-pop{display:flex;flex-direction:column;gap:2px;font-family:"Huninn",sans-serif;font-size:13px;}
-.mk-pop b{font-weight:400;font-size:14px;}
-.mk-pop span{color:var(--text-muted);font-size:12px;}
-.mk-pop a{color:#2C7A8C;font-size:12px;}
-.leaflet-container{font-family:"Huninn","PingFang TC",sans-serif;}
 
 .vcard .num{border-color:var(--mk, var(--cat));font-size:11px;}
 .vcard .num.ref{border:2px dashed var(--border);font-size:13px;background:var(--surface);}
 .vcard.is-ref{background:color-mix(in srgb,var(--surface) 82%,var(--surface-2));box-shadow:none;border:1.5px dashed var(--border);}
 .vcard.is-ref h3{font-size:15px;}
 .pill.nav{border-color:#BFE6E0;background:#F0FAF8;}
-.dist{font-size:12px;color:#2C7A8C;margin-left:auto;}
 
 .vpanel-head{margin:14px auto 10px;}
-.shop-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;}
 .shop-list{margin-top:12px;}
 .shop-card .addr{margin-top:4px;}
 .info-card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);padding:14px 16px;margin-bottom:14px;}
@@ -573,7 +554,6 @@ b,strong{font-weight:400;}
 .shop-add{margin-left:auto;}
 .shop-body{flex:1;min-height:0;padding:6px 10px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;border-radius:0 0 18px 18px;}
 .shop-body.drag-over{background:rgba(243,155,178,.12);outline:2px dashed var(--lotus);outline-offset:-6px;}
-.vmap-box .leaflet-tile-pane{filter:saturate(.85) brightness(1.03);}
 </style>
 </head>
 <body>
@@ -1198,7 +1178,6 @@ var lastViewTabRendered = null;
    ===================================================================== */
 var uiViewTab = "trip";          // trip | backup | shop | info
 var uiBackupDay = null;
-var uiShopHere = null;           // 購物筆記：我現在的位置 [lat,lng]
 var REF_BUILTIN = ["stay","flight"];   // 不參與編號的內建分類
 var REF_LABELS = ["711","品牌"];        // 不參與編號的自訂分類（依名稱）
 var PLAN_COLORS = {"":"#E09A2A", A:"#3FA3B3", B:"#E2719F", C:"#8B78D0", D:"#55B07A"};
@@ -1261,11 +1240,8 @@ function navUrl(from, to){
   return u;
 }
 
-/* ---------- 座標：內建表 → 地址／連結裡的座標 → 本機快取 → 線上查詢 ---------- */
-var GEO_SEED = {};
-var GEO_CACHE_KEY = "bkk-geo-v1";
-var geoCache = (function(){ try{ return JSON.parse(localStorage.getItem(GEO_CACHE_KEY)||"{}")||{}; }catch(e){ return {}; } })();
-var geoQueue = [], geoBusy = false, geoRefreshTimer = null;
+/* ---------- 地圖連結欄若貼的是座標，導航時直接用座標 ---------- */
+var currentMapRedraw = null;
 function coordsFromText(s){
   s = String(s||"");
   var m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ||
@@ -1273,154 +1249,6 @@ function coordsFromText(s){
           s.match(/[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d+)(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i) ||
           s.match(/^\s*\(?\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*\)?\s*$/);
   return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
-}
-function geoKey(c){ return String(c.address||"").replace(/泰國\s*$/,"").trim() || cleanName(c.name); }
-// 回傳 [lat,lng]、null（找不到）或 undefined（查詢中）
-function cardLatLng(c){
-  var ll = coordsFromText(c.mapUrl) || coordsFromText(c.address);
-  if(ll) return ll;
-  var q = geoKey(c); if(!q) return null;
-  var s = GEO_SEED[c.id]; if(s && s[2]===q) return [s[0], s[1]];
-  var g = geoCache[q];
-  if(g && (g.ll || Date.now()-g.t < 3*864e5)) return g.ll || null;
-  queueGeocode(q, cleanName(c.name));
-  return undefined;
-}
-function inThai(la, lo){ return la>5 && la<21 && lo>97 && lo<106; }
-function queueGeocode(q, nm){
-  if(geoQueue.some(function(x){ return x.q===q; })) return;
-  geoQueue.push({q:q, nm:nm}); runGeoQueue();
-}
-function inBkk(la, lo){ return la>13.45 && la<14.15 && lo>100.25 && lo<100.95; }
-function photon(q, bkkOnly){
-  return fetch("https://photon.komoot.io/api/?limit=1&lat=13.75&lon=100.52&q="+encodeURIComponent(q))
-    .then(function(r){ return r.json(); })
-    .then(function(j){ var f = j && j.features && j.features[0]; if(!f) return null;
-      var la = f.geometry.coordinates[1], lo = f.geometry.coordinates[0]; return (bkkOnly ? inBkk(la,lo) : inThai(la,lo)) ? [la,lo] : null; })
-    .catch(function(){ return null; });
-}
-function geocodeOne(q, nm){
-  return fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=th&q="+encodeURIComponent(q))
-    .then(function(r){ return r.json(); })
-    .then(function(a){ if(a && a[0] && inThai(+a[0].lat, +a[0].lon)) return [+a[0].lat, +a[0].lon]; return photon(q); }, function(){ return photon(q); })
-    .then(function(ll){ return ll || (nm && nm!==q ? photon(nm+" Bangkok", true) : null); });
-}
-function runGeoQueue(){
-  if(geoBusy || !geoQueue.length) return;
-  geoBusy = true;
-  var job = geoQueue.shift();
-  geocodeOne(job.q, job.nm).then(function(ll){
-    geoCache[job.q] = {ll:ll||null, t:Date.now()};
-    try{ localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geoCache)); }catch(e){}
-    clearTimeout(geoRefreshTimer);
-    geoRefreshTimer = setTimeout(function(){ if(isReadOnly && currentMapRedraw) currentMapRedraw(); }, 500);
-  }).catch(function(){}).then(function(){ setTimeout(function(){ geoBusy = false; runGeoQueue(); }, 1100); });
-}
-function distM(a, b){
-  var R = 6371000, toR = Math.PI/180, dLa = (b[0]-a[0])*toR, dLo = (b[1]-a[1])*toR;
-  var x = Math.sin(dLa/2)*Math.sin(dLa/2) + Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLo/2)*Math.sin(dLo/2);
-  return 2*R*Math.asin(Math.sqrt(x));
-}
-function fmtDist(m){ return m<1000 ? Math.round(m/10)*10+" 公尺" : (m/1000).toFixed(1)+" 公里"; }
-
-/* ---------- Leaflet 地圖（用到才載入） ---------- */
-var LEAFLET_JS = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
-var LEAFLET_CSS = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
-var leafletPromise = null, currentMapRedraw = null;
-function loadLeaflet(){
-  if(window.L) return Promise.resolve(window.L);
-  if(leafletPromise) return leafletPromise;
-  leafletPromise = new Promise(function(res, rej){
-    var l = document.createElement("link"); l.rel = "stylesheet"; l.href = LEAFLET_CSS; document.head.appendChild(l);
-    var s = document.createElement("script"); s.src = LEAFLET_JS;
-    s.onload = function(){ res(window.L); };
-    s.onerror = function(){ leafletPromise = null; rej(new Error("leaflet")); };
-    document.head.appendChild(s);
-  });
-  return leafletPromise;
-}
-// pts: [{ll, kind:'stop'|'ref'|'shop'|'me', label, icon, color, title, sub, url}]
-function drawMap(el, pts, lines){
-  if(!el) return;
-  loadLeaflet().then(function(L){
-    if(!document.body.contains(el)) return;
-    if(el._map){ try{ el._map.remove(); }catch(e){} el._map = null; }
-    var map = L.map(el, {scrollWheelZoom:false, zoomControl:true});
-    el._map = map;
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom:19,
-      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-    }).addTo(map);
-    (lines||[]).forEach(function(ln){
-      if(ln.lls.length>1) L.polyline(ln.lls, {color:ln.color, weight:3.5, opacity:.9, dashArray:"2 9", lineCap:"round"}).addTo(map);
-    });
-    var bounds = [];
-    pts.forEach(function(p){
-      var html, size;
-      if(p.kind==="stop"){ html = '<div class="mk-num" style="--mk:'+p.color+'">'+esc(p.label)+'</div>'; size = [30,30]; }
-      else if(p.kind==="me"){ html = '<div class="mk-me"></div>'; size = [18,18]; }
-      else { html = '<div class="mk-ref'+(p.kind==="shop"?" shop":"")+'">'+p.icon+'</div>'; size = [26,26]; }
-      var mk = L.marker(p.ll, {icon:L.divIcon({className:"mk-wrap", html:html, iconSize:size, iconAnchor:[size[0]/2, size[1]/2]}),
-        zIndexOffset: p.kind==="stop" ? 1000 : (p.kind==="me" ? 2000 : 0)}).addTo(map);
-      if(p.title) mk.bindPopup('<div class="mk-pop"><b>'+esc(p.title)+'</b>'+(p.sub?'<span>'+esc(p.sub)+'</span>':'')+
-        (p.url?'<a href="'+esc(p.url)+'" target="_blank" rel="noopener">在 Google 地圖開啟 ›</a>':'')+'</div>');
-      if(p.kind!=="shop" || p.fit) bounds.push(p.ll);
-    });
-    if(!bounds.length) pts.forEach(function(p){ bounds.push(p.ll); });
-    if(bounds.length===1) map.setView(bounds[0], 15);
-    else if(bounds.length) map.fitBounds(bounds, {padding:[30,30], maxZoom:16});
-    else map.setView([13.7466, 100.5393], 12);
-  }).catch(function(){ el.innerHTML = '<div class="map-fail">地圖載入失敗（可能沒有網路），下面的「導航」按鈕仍可使用</div>'; });
-}
-
-/* 每日地圖：依序景點編號＋虛線，參考卡（住宿／交通／711／品牌）只顯示小圖示，另外帶出附近 1.2 公里內的購物筆記 */
-function dayMapHtml(cards){
-  if(!cards.length) return "";
-  return '<div class="vmap"><div class="vmap-box" id="vmap-box"></div><div class="vmap-legend" id="vmap-legend"></div></div>';
-}
-function paintDayMap(cards){
-  var box = document.getElementById("vmap-box"), legendEl = document.getElementById("vmap-legend");
-  if(!box) return;
-  var info = routeInfo(cards), pts = [], lines = {}, missing = [], pending = 0, plans = {};
-  cards.forEach(function(c){
-    var ll = cardLatLng(c);
-    if(ll===undefined){ pending++; return; }
-    if(!ll){ missing.push(c.name); return; }
-    var r = info[c.id];
-    if(r){
-      plans[r.plan] = true;
-      pts.push({ll:ll, kind:"stop", label:r.label, color:PLAN_COLORS[r.plan]||PLAN_COLORS[""], title:r.label+"．"+c.name, sub:c.time||"", url:mapUrl(c)});
-      (lines[r.plan] = lines[r.plan] || []).push(ll);
-    } else {
-      pts.push({ll:ll, kind:"ref", icon:refIcon(c), title:c.name, sub:catLabelOf(c.category), url:mapUrl(c)});
-    }
-  });
-  // 方案路線從前一個共同站接出去
-  Object.keys(lines).forEach(function(p){
-    if(!p) return;
-    var first = cards.filter(function(c){ return info[c.id] && info[c.id].plan===p; })[0];
-    var prev = first && info[first.id].prev, pll = prev && cardLatLng(prev);
-    if(pll) lines[p].unshift(pll);
-  });
-  // 附近的購物筆記
-  var dayIds = {}; cards.forEach(function(c){ dayIds[c.id] = true; });
-  var stopLls = pts.map(function(p){ return p.ll; }), nearShop = 0;
-  if(stopLls.length) state.cards.forEach(function(c){
-    if(dayIds[c.id] || !isShopCard(c)) return;
-    var ll = cardLatLng(c); if(!ll) return;
-    var near = stopLls.some(function(s){ return distM(s, ll) <= 1200; });
-    if(near){ nearShop++; pts.push({ll:ll, kind:"shop", icon:"🛍️", title:c.name, sub:"購物筆記・在附近", url:mapUrl(c)}); }
-  });
-  var lineArr = Object.keys(lines).map(function(p){ return {lls:lines[p], color:PLAN_COLORS[p]||PLAN_COLORS[""]}; });
-  if(pts.length) drawMap(box, pts, lineArr);
-  else box.innerHTML = '<div class="map-fail">'+(pending?'定位中…':'這天的卡片都還沒有可定位的地址')+'</div>';
-  var lg = [];
-  var planKeys = Object.keys(plans).sort();
-  if(planKeys.length>1 || (planKeys.length===1 && planKeys[0])) lg.push(planKeys.map(function(p){ return '<span class="lg-line" style="--mk:'+(PLAN_COLORS[p]||PLAN_COLORS[""])+'"></span>'+(p? p+' 線' : '共同'); }).join("　"));
-  lg.push('🏨 住宿　🏪 711　🛍️ 品牌'+(nearShop? '（含附近 '+nearShop+' 間購物筆記）' : '')+'：不編號，只供參考');
-  if(pending) lg.push('<span class="lg-warn">⏳ 還有 '+pending+' 個地點定位中…</span>');
-  if(missing.length) lg.push('<span class="lg-warn">找不到位置：'+missing.map(esc).join("、")+'<br>（編輯卡片 → 取消勾選「自動產生連結」→ 貼上座標，例如 13.7381, 100.5066）</span>');
-  if(legendEl) legendEl.innerHTML = lg.join("<br>");
 }
 
 /* ---------- 分頁列 ---------- */
@@ -1433,51 +1261,27 @@ function viewTabsHtml(){
 
 /* ---------- 購物筆記 ---------- */
 function renderShopPanel(main){
-  var list = state.cards.filter(isShopCard);
+  currentMapRedraw = null;
+  var list = state.cards.filter(isShopCard).sort(function(a,b){ return (a.dayId?1:0)-(b.dayId?1:0) || (a.order||0)-(b.order||0); });
   var h = '<div class="vpanel-head"><div class="vday-title"><span class="mark">購物筆記</span></div>' +
     '<div class="vday-sub">分類「品牌」的卡片都在這裡，到了附近順便逛</div></div>';
   if(!list.length){
     main.innerHTML = h + '<div class="vempty">'+EMPTY_SVG+'<p>還沒有「品牌」分類的卡片</p></div>';
-    currentMapRedraw = null; return;
+    return;
   }
-  var rows = list.map(function(c){ var ll = cardLatLng(c); return {c:c, ll:ll, d:(uiShopHere && ll) ? distM(uiShopHere, ll) : null}; });
-  if(uiShopHere) rows.sort(function(a,b){ return (a.d==null?1e12:a.d) - (b.d==null?1e12:b.d); });
-  h += '<div class="shop-tools"><button class="btn btn-sm" id="btn-shop-here">📍 '+(uiShopHere?'重新定位':'依我現在的位置排序')+'</button>'+
-    (uiShopHere?'<button class="btn btn-sm" id="btn-shop-clear">取消排序</button>':'')+'</div>';
-  h += '<div class="vmap"><div class="vmap-box" id="vmap-box"></div></div>';
-  h += '<div class="shop-list">' + rows.map(function(r){
-    var c = r.c, where = "";
-    if(c.dayId){ var bi = backupIndex(c.dayId); where = bi ? '備用路線 '+bi : '已排 '+fmtDate(c.dayId); }
+  h += '<div class="shop-list">' + list.map(function(c){
+    var where = "";
+    if(c.dayId){ where = isBackupDay(c.dayId) ? dayName(c.dayId) : '已排 '+fmtDate(c.dayId); }
     var mUrl = mapUrl(c);
     return '<article class="vcard shop-card" style="--cat:'+categoryColorCss(c.category)+'">' +
       '<div class="top"><span class="tag"><i></i>品牌</span>'+(where?'<span class="time">'+esc(where)+'</span>':'')+'</div>' +
       '<h3>'+esc(c.name)+'</h3>' + (c.note?'<p class="note">'+esc(c.note)+'</p>':'') +
       (c.address?'<p class="note addr">📍 '+esc(c.address)+'</p>':'') +
       '<div class="foot">'+(mUrl?'<a class="pill" href="'+mUrl+'" target="_blank" rel="noopener">'+ICON.pin+'地圖</a>':'') +
-        (uiShopHere&&mUrl?'<a class="pill" href="'+navUrl(null,c)+'" target="_blank" rel="noopener">🧭 導航</a>':'') +
-        (r.d!=null?'<span class="dist">距離約 '+fmtDist(r.d)+'</span>':'') + '</div>' +
+        (mUrl?'<a class="pill nav" href="'+navUrl(null,c)+'" target="_blank" rel="noopener">🧭 導航</a>':'') + '</div>' +
     '</article>';
   }).join("") + '</div>';
   main.innerHTML = h;
-  currentMapRedraw = function(){
-    var box = document.getElementById("vmap-box"); if(!box) return;
-    var pts = [];
-    list.forEach(function(c){ var ll = cardLatLng(c); if(ll) pts.push({ll:ll, kind:"shop", fit:true, icon:"🛍️", title:c.name, sub:c.address||"", url:mapUrl(c)}); });
-    if(uiShopHere) pts.push({ll:uiShopHere, kind:"me", title:"我在這裡"});
-    if(pts.length) drawMap(box, pts, []); else box.innerHTML = '<div class="map-fail">定位中…</div>';
-  };
-  currentMapRedraw();
-  var hereBtn = document.getElementById("btn-shop-here");
-  if(hereBtn) hereBtn.addEventListener("click", function(){
-    if(!navigator.geolocation){ showToast("這個瀏覽器無法定位"); return; }
-    hereBtn.disabled = true; hereBtn.textContent = "定位中…";
-    navigator.geolocation.getCurrentPosition(function(pos){
-      uiShopHere = [pos.coords.latitude, pos.coords.longitude]; renderAppView();
-    }, function(){ hereBtn.disabled = false; hereBtn.textContent = "📍 依我現在的位置排序"; showToast("無法取得位置，請確認已允許定位"); },
-    {enableHighAccuracy:true, timeout:10000, maximumAge:60000});
-  });
-  var clr = document.getElementById("btn-shop-clear");
-  if(clr) clr.addEventListener("click", function(){ uiShopHere = null; renderAppView(); });
 }
 
 /* ---------- 入境＆交通 ---------- */
@@ -1714,7 +1518,6 @@ function renderAppView(){
     body += '<div class="vempty">'+EMPTY_SVG+'<p>'+(isBackup?'這條備用路線還沒有卡片':'大象還在睡覺～這天還沒排行程<br>按「我要編輯」把候選卡片拖進來吧')+'</p></div>';
   } else {
     var info = routeInfo(cards);
-    body += dayMapHtml(cards);
     body += '<div class="vtimeline">' + cards.map(function(c){
       var cat = CATS[c.category] || CATS.sight, color = categoryColorCss(cat.key), st = stickerFor(c), mUrl = mapUrl(c);
       var nyeCard = !isBackup && isNYE(sel) && /跨年|倒數|煙火|晚餐船|Cruise/i.test(c.name+" "+c.note);
@@ -1739,10 +1542,7 @@ function renderAppView(){
   }
   main.innerHTML = h + '<div class="vday-body" id="vday-body">'+body+'</div>';
   if(dayChanged) bounce(document.getElementById("vday-body"), "pop");
-  if(cards.length){
-    currentMapRedraw = function(){ paintDayMap(cardsForDay(sel)); };
-    currentMapRedraw();
-  } else currentMapRedraw = null;
+  currentMapRedraw = null;
 
   pillsEl.querySelectorAll("[data-viewday]").forEach(function(btn){
     btn.addEventListener("click", function(){
