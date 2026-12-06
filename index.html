@@ -573,6 +573,7 @@ b,strong{font-weight:400;}
 .shop-add{margin-left:auto;}
 .shop-body{flex:1;min-height:0;padding:6px 10px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;border-radius:0 0 18px 18px;}
 .shop-body.drag-over{background:rgba(243,155,178,.12);outline:2px dashed var(--lotus);outline-offset:-6px;}
+.vmap-box .leaflet-tile-pane{filter:saturate(.85) brightness(1.03);}
 </style>
 </head>
 <body>
@@ -1346,9 +1347,9 @@ function drawMap(el, pts, lines){
     if(el._map){ try{ el._map.remove(); }catch(e){} el._map = null; }
     var map = L.map(el, {scrollWheelZoom:false, zoomControl:true});
     el._map = map;
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-      subdomains:"abcd", maxZoom:19,
-      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(map);
     (lines||[]).forEach(function(ln){
       if(ln.lls.length>1) L.polyline(ln.lls, {color:ln.color, weight:3.5, opacity:.9, dashArray:"2 9", lineCap:"round"}).addTo(map);
